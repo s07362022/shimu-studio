@@ -1,0 +1,17 @@
+# 翻譯工具：文字翻譯、人聲分離（Demucs）、影片字幕（Whisper）
+customtkinter>=5.2.0
+deep-translator>=1.11.0
+demucs>=4.0.0
+torch>=2.6
+numpy>=2.0
+soundfile>=0.12
+faster-whisper>=1.0.0
+openai-whisper>=20231117
+
+# 拾幕 Studio 原生桌面介面
+PySide6>=6.8,<7
+
+# 本機英翻繁中，另需本機快取 Helsinki-NLP/opus-mt-en-zh
+transformers>=4.50,<5
+sentencepiece>=0.2
+opencc-python-reimplemented>=0.1.7
