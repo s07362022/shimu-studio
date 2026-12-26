@@ -200,7 +200,7 @@ class Studio(QMainWindow, Workspace, Editor, Projects, Tasks, AudioTools):
         QMessageBox.information(
             self,
             "關於拾幕",
-            "拾幕 Studio  1.1\nWindows 桌面字幕工作站\nWhisper · Demucs · FFmpeg\n\n專案儲存媒體路徑、音訊設定、字幕與樣式。原始影片另行保留。",
+            "拾幕 Studio  1.2\nWindows 桌面字幕工作站\nWhisper · Demucs · Ollama · FFmpeg\n\n專案保留字幕、鎖定狀態、背景詞彙與音訊設定。原片另行保留。",
         )
 
     def closeEvent(self, event):

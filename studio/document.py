@@ -18,6 +18,7 @@ def clip(path):
     return {
         "path": str(path),
         "rows": [],
+        "ai_notes": "",
         "mode": 0,
         "original": True,
         "translated": False,
@@ -125,6 +126,8 @@ def load(path):
                 and prev <= r["start"]
                 and 0 <= r["start"] < r["end"] < 360000000
                 and all(isinstance(r.get(k), str) for k in ("text", "tr"))
+                and all(type(r.get(k, False)) is bool for k in ("manual", "locked"))
+                and isinstance(r.get("review", ""), str)
             ):
                 raise ValueError("專案中有無效的字幕或時間碼")
             prev = r["start"]
@@ -169,6 +172,9 @@ def split(r, ms):
 
 def merge(a, b):
     r = dict(a, end=max(a["end"], b["end"]))
+    for key in ("manual", "locked"):
+        if b.get(key):
+            r[key] = True
     for k in ("text", "tr"):
         left, right = a[k].rstrip(), b[k].lstrip()
         space = " " if left and right and left[-1].isascii() and right[0].isascii() else ""
@@ -197,6 +203,8 @@ def problems(c):
             found[i] = "缺少譯文"
         elif (r["end"] - r["start"]) < 350:
             found[i] = "顯示過短"
+        if r.get("review"):
+            found.setdefault(i, r["review"])
         last = r["end"]
     return found
 
