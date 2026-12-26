@@ -57,11 +57,29 @@ class Editor:
         if not self.edit_timer.isActive():
             self.remember(True)
         self.row["text"] = self.source.toPlainText()
-        self.row["tr"] = self.translation.toPlainText()
+        value = self.translation.toPlainText()
+        if self.row["tr"] != value:
+            self.row["manual"] = bool(value.strip())
+            self.row["tr"] = value
+        self.row.pop("review", None)
         self.pending_edits = True
         self.edit_timer.start()
         self.timeline.set_rows(self.rows, self.sel)
         self.paint_sub()
+        self.changed()
+
+    def toggle_lock(self):
+        if self.changing() and self.row:
+            self.set_lock(self.sel)
+
+    def set_lock(self, i):
+        self.remember()
+        row = self.rows[i]
+        row["locked"] = not row.get("locked", False)
+        if row["locked"]:
+            row.pop("review", None)
+        self.refresh_list()
+        self.select(i)
         self.changed()
 
     def restore(self, src, dst):
@@ -185,6 +203,10 @@ class Editor:
             self.listing.clear()
             for i, r in enumerate(self.rows):
                 title = f"{i + 1:02}   {clock(r['start'])}" + ("   !" if i in self.bad else "")
+                if r.get("locked"):
+                    title += "   鎖定"
+                elif r.get("manual"):
+                    title += "   手動"
                 it = QListWidgetItem(title + "\n" + r["text"].replace("\n", " "), self.listing)
                 it.setToolTip(self.bad.get(i, "") + "\n" + r["text"] + "\n" + r["tr"])
                 if i in self.bad:
@@ -221,13 +243,20 @@ class Editor:
         self.syncing = True
         try:
             self.row_label.setText(f"第 {self.sel + 1:02} 句   /   {len(self.rows)}" if row else "尚無字幕")
+            self.lock_btn.setEnabled(bool(row))
+            self.lock_btn.setText("解鎖" if row and row.get("locked") else "鎖定")
+            self.translation.setReadOnly(bool(row and row.get("locked")))
+            self.translation.setToolTip(row.get("review", "") if row else "")
             self.row_time.setText(f"{(row['end'] - row['start']) / 1000:.2f} 秒" if row else "")
             for f, k in zip(self.fields, ("start", "end")):
                 f.setText(clock(row[k]) if row else "")
                 f.setEnabled(bool(row))
             for e, k in [(self.source, "text"), (self.translation, "tr")]:
                 e.setEnabled(bool(row))
-                e.setPlainText(row[k] if row else "")
+                value = row[k] if row else ""
+                if e.toPlainText() != value:
+                    with QSignalBlocker(e):
+                        e.setPlainText(value)
             with QSignalBlocker(self.listing):
                 self.listing.setCurrentRow(self.sel)
             self.timeline.set_rows(self.rows, self.sel)

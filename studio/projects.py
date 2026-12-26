@@ -294,7 +294,10 @@ class Projects:
             self.remember()
             if translated:
                 for a, b in zip(self.rows, new):
-                    a["tr"] = b["text"]
+                    if not a.get("locked"):
+                        a["tr"] = b["text"]
+                        a.pop("review", None)
+                        a["manual"] = True
                 switch_mode(self.current, 2)
             else:
                 self.current["rows"] = new

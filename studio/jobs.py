@@ -103,10 +103,17 @@ class Jobs(QObject):
             args.append("--cuda")
         self.launch(python(), args)
 
+    def llm(self, spec, home):
+        self.prepare("llm", 100)
+        self.offline = True
+        write(self.cwd / "llm-input.json", json.dumps(spec, ensure_ascii=False))
+        self.launch(python(), ["-B", "-u", str(ROOT / "studio" / "llm.py"), str(Path(home) / "AI 翻譯進度")])
+
     def translate(self, c, target):
         self.prepare("translate", len(c["rows"]))
         self.offline = target == LOCAL
-        write(self.cwd / "source.json", json.dumps([r["text"] for r in c["rows"]], ensure_ascii=False))
+        source = ["" if r.get("locked") or r.get("manual") else r["text"] for r in c["rows"]]
+        write(self.cwd / "source.json", json.dumps(source, ensure_ascii=False))
         args = ["-B", "-u", str(ROOT / "studio" / "translate.py"), target]
         if self.parent() is not None and hasattr(self.parent(), "home"):
             args.append(str(self.parent().home / "翻譯進度"))
@@ -234,6 +241,7 @@ class Jobs(QObject):
         label = {
             "burn": "正在燒錄 MP4",
             "translate": "線上翻譯中",
+            "llm": "正在喚醒本機模型",
             "whisper": "載入辨識模型",
             "extract": "準備立體聲音軌",
             "separate": "Demucs 分離人聲與伴奏",
@@ -256,6 +264,10 @@ class Jobs(QObject):
             if self.retried:
                 label = "CPU · " + label
         else:
+            if self.kind == "llm":
+                labels = re.findall(r"phase=([^|\r\n]+)\|step=", self.log)
+                if labels:
+                    label = labels[-1]
             if self.kind == "translate":
                 waits = re.findall(r"waiting=(\d+)", self.log)
                 if self.offline:
@@ -289,7 +301,7 @@ class Jobs(QObject):
                     return
                 if kind == "extract":
                     raise RuntimeError("音軌讀取失敗，請確認影片有聲音、磁碟空間足夠。\n" + self.log[-240:])
-                if self.kind in ("translate", "separate") and "error=" in self.log:
+                if self.kind in ("translate", "separate", "llm") and "error=" in self.log:
                     raise RuntimeError(self.log.rsplit("error=", 1)[-1].strip())
                 if (
                     self.kind == "whisper"
@@ -322,6 +334,17 @@ class Jobs(QObject):
                     raise ValueError("輸出為空，或目的檔案已被其他程式變更。請改用新檔名。")
                 os.replace(output, self.target)
                 result = self.target
+            elif kind == "llm":
+                result = json.loads((self.cwd / "llm-result.json").read_text(encoding="utf-8"))
+                spec = json.loads((self.cwd / "llm-input.json").read_text(encoding="utf-8"))
+                if not isinstance(result, dict) or not isinstance(result.get("translations"), dict):
+                    raise ValueError("AI 回覆格式錯誤，已保留原稿。")
+                if spec["mode"] not in ("explain", "variants"):
+                    texts = result["translations"]
+                    if set(texts) != {str(i + 1) for i in spec["indices"]} or any(
+                        not isinstance(v, str) or not v.strip() for v in texts.values()
+                    ):
+                        raise ValueError("AI 回傳的字幕編號或譯文不完整，已保留原稿。")
             elif kind == "translate":
                 result = json.loads((self.cwd / "translation.json").read_text(encoding="utf-8"))
                 validate_translation(

@@ -111,6 +111,8 @@ class Workspace:
                 ("匯入原文 SRT", "Ctrl+I", self.open_srt),
                 ("匯入譯文 SRT", "", lambda: self.open_srt(True)),
                 ("翻譯字幕", "", self.translate),
+                ("AI 翻譯工作室", "Ctrl+Shift+T", self.ai_studio),
+                ("鎖定或解鎖譯文", "Ctrl+L", self.toggle_lock),
                 ("新增字幕", "Ctrl+Return", self.insert),
                 ("分割字幕", "Ctrl+B", self.divide),
                 ("與下一句合併", "Ctrl+M", self.join),
@@ -175,6 +177,7 @@ class Workspace:
             self.undo_btn,
             self.redo_btn,
             self.asr,
+            button("AI 翻譯", self.ai_studio, "border", "語境翻譯與校稿  Ctrl+Shift+T"),
             self.export_btn,
         )
         return bar
@@ -306,13 +309,21 @@ class Workspace:
         self.order = combo(["原文在上", "譯文在上"])
         self.order.activated.connect(lambda i: self.change("reverse", bool(i)))
         self.translate_btn = button("翻譯…", self.translate, "link")
+        self.lock_btn = button("鎖定", self.toggle_lock, "link", "防止自動翻譯改寫本句  Ctrl+L")
         self.editor = add(
             panel(True, (14, 9, 14, 12), 6),
             add(panel(), self.row_label, 1, self.row_time),
             times,
             add(panel(), label("原文", "quiet"), 1, button("重播本句", self.replay, "link")),
             (self.source, 1),
-            add(panel(), label("譯文", "quiet"), 1, self.translate_btn),
+            add(
+                panel(),
+                label("譯文", "quiet"),
+                1,
+                self.lock_btn,
+                button("AI 校稿", self.ai_studio, "link"),
+                self.translate_btn,
+            ),
             (self.translation, 1),
             add(panel(), label("雙語排列", "quiet"), 1, self.order),
         )

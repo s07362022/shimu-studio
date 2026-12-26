@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 from .document import ROOT, ass, clock, problems, srt, write
 from .theme import combo, label
 from .translate import LOCAL
+from .translation_ui import AI, TranslationStudio, apply_draft, payload, settings
 
 LOCAL_LABEL = "本機英翻繁中（離線）"
 TARGETS = {
@@ -46,6 +47,25 @@ def preferred_model():
 
 class Tasks:
     _after_asr = None
+
+    def ai_studio(self):
+        if not self.changing():
+            return
+        self.player.pause()
+        self.commit_time()
+        self.flush()
+        dialog = TranslationStudio(self)
+        dialog.exec()
+        dialog.deleteLater()
+
+    def run_ai(self):
+        cfg = settings(self.home)
+        cfg["notes"] = self.current.get("ai_notes", "")
+        spec = payload(self.rows, cfg)
+        if not spec["indices"]:
+            raise ValueError("沒有可翻譯的字幕，請先檢查鎖定或手動保留設定。")
+        self.ai_manual = cfg["manual"]
+        self.jobs.llm(spec, self.home)
 
     def ask(self, title, text):
         return (
@@ -85,6 +105,10 @@ class Tasks:
             use_voice.setChecked(self.current["sound"] != "original")
             layout.addWidget(use_voice)
         local = QCheckBox("辨識後用本機英翻繁中（離線）")
+        cfg = settings(self.home)
+        llm = QCheckBox("辨識後用 AI 語境翻譯（本機 Ollama）")
+        layout.addWidget(llm)
+        layout.addWidget(label(f"{cfg['model']}  ·  {cfg['style']}  ·  {cfg['language']}", "quiet"))
         layout.addWidget(local)
         translate = QCheckBox("辨識後將全片原文字幕送至 Google 線上翻譯")
         target = combo(list(TARGETS))
@@ -114,20 +138,38 @@ class Tasks:
 
         def update_translation():
             buttons.button(QDialogButtonBox.Ok).setText(
-                "辨識並翻譯全片" if translate.isChecked() or local.isChecked() else "開始辨識"
+                "辨識並翻譯全片"
+                if translate.isChecked() or local.isChecked() or llm.isChecked()
+                else "開始辨識"
             )
 
         local.toggled.connect(use_local)
         translate.toggled.connect(lambda on: local.setChecked(False) if on else None)
         local.toggled.connect(update_translation)
         translate.toggled.connect(update_translation)
+        for box in (local, translate):
+            box.toggled.connect(lambda on: llm.setChecked(False) if on else None)
+
+        def use_ai(on):
+            if on:
+                local.setChecked(False)
+                translate.setChecked(False)
+            update_translation()
+
+        llm.toggled.connect(use_ai)
         buttons.button(QDialogButtonBox.Cancel).setText("取消")
         buttons.accepted.connect(dialog.accept)
         buttons.rejected.connect(dialog.reject)
         layout.addWidget(buttons)
         if not dialog.exec():
             return
+        if any(r.get("locked") or r.get("manual") for r in self.rows) and not self.ask(
+            "重新辨識將重建字幕", "這會移除手動與鎖定的字幕。只要翻譯時請選「AI 翻譯」。仍要重新辨識嗎？"
+        ):
+            return
         self._after_asr = TARGETS[target.currentText()] if translate.isChecked() else None
+        if llm.isChecked():
+            self._after_asr = AI
         if local.isChecked():
             self._after_asr = LOCAL
         try:
@@ -152,25 +194,35 @@ class Tasks:
         if not self.changing() or not self.rows:
             return self.notice("請先建立字幕")
         self.player.pause()
-        choices = {LOCAL_LABEL: LOCAL, **{f"Google · {k}": v for k, v in TARGETS.items()}}
+        choices = {
+            "AI 語境翻譯（Ollama）": AI,
+            LOCAL_LABEL: LOCAL,
+            **{f"Google · {k}": v for k, v in TARGETS.items()},
+        }
         t, ok = QInputDialog.getItem(self, "翻譯全片字幕", "翻譯方式與語言", list(choices), 0, False)
         if not ok:
             return
+        if choices[t] == AI:
+            return self.ai_studio()
+        if not any(r["text"].strip() and not r.get("locked") and not r.get("manual") for r in self.rows):
+            return self.notice("譯文皆已鎖定或手動修改。可在 AI 翻譯工作室調整保留設定。")
         if choices[t] == LOCAL:
             if any(r["tr"].strip() for r in self.rows) and not self.ask(
-                "本機英翻繁中", "完成後會替換現有譯文。繼續嗎？"
+                "本機英翻繁中", "完成後會替換未鎖定的機器譯文，保留手動譯文。繼續嗎？"
             ):
                 return
             return self.start_translation(LOCAL)
         if not self.ask(
             "使用 Google 線上翻譯",
-            "將此影片的全部原文字幕送至 Google 翻譯，完成後替換譯文。影片和聲音留在本機。繼續嗎？",
+            "將可翻譯的原文字幕送至 Google。保留已鎖定與手動譯文，影片和聲音留在本機。繼續嗎？",
         ):
             return
         self.start_translation(choices[t])
 
     def start_translation(self, target):
         try:
+            if target == AI:
+                return self.run_ai()
             self.jobs.translate(self.current, target)
         except (OSError, ValueError, RuntimeError, TypeError, KeyError, ImportError) as e:
             self.error(e)
@@ -285,7 +337,12 @@ class Tasks:
             self.current.update(rows=result, original=True, translated=self.current["mode"] == 2)
         if kind == "translate":
             for r, t in zip(self.rows, result):
-                r["tr"] = t
+                if not r.get("manual") and not r.get("locked") and r["text"].strip():
+                    r["tr"] = t
+                    r.pop("review", None)
+            self.current["translated"] = True
+        if kind == "llm":
+            apply_draft(self.rows, result["translations"], result["flags"], self.ai_manual)
             self.current["translated"] = True
         self.refresh(0)
         self.library.setCurrentIndex(1)

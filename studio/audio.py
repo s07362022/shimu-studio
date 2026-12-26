@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QCheckBox, QFileDialog
 from .actions import preferred_model
 from .document import ROOT, srt
 from .stems import ready, stem_folder, track_inputs
-from .theme import add, button, label, panel, rule, slider
+from .theme import add, button, combo, label, panel, rule, slider
 from .translate import LOCAL
 
 
@@ -37,7 +37,10 @@ class AudioTools:
         self.voice_slider.valueChanged.connect(self.adjust_voice)
         self.voice_slider.sliderReleased.connect(self.commit_voice)
         self.wav_btn = button("另存目前音軌 WAV", self.save_wave, "border")
-        self.karaoke_translate = QCheckBox("英文歌詞加上繁中翻譯")
+        self.karaoke_translate = QCheckBox("加上翻譯字幕")
+        self.karaoke_engine = combo(["AI 語境翻譯 · Ollama", "英文 → 繁中 · MarianMT"])
+        self.karaoke_engine.hide()
+        self.karaoke_translate.toggled.connect(self.karaoke_engine.setVisible)
         self.karaoke_translate.setToolTip("本機翻譯，不連網。已有譯文時沿用原稿。")
         self.karaoke_note = label("", "quiet")
         self.karaoke_note.setWordWrap(True)
@@ -55,6 +58,7 @@ class AudioTools:
             label("卡拉 OK", "heading"),
             self.karaoke_note,
             self.karaoke_translate,
+            self.karaoke_engine,
             button("一鍵製作卡拉 OK", self.karaoke, "primary"),
             1,
         )
@@ -251,6 +255,7 @@ class AudioTools:
         self.karaoke_local = self.karaoke_translate.isChecked() and not any(
             r["tr"].strip() for r in self.rows
         )
+        self.karaoke_ai = self.karaoke_local and self.karaoke_engine.currentIndex() == 0
         if not self.available_stems():
             return self.start_separation("karaoke")
         self.next_karaoke()
@@ -265,13 +270,15 @@ class AudioTools:
                     source,
                     self.player.duration(),
                     preferred_model(),
-                    "en" if self.karaoke_local else "",
+                    "en" if self.karaoke_local and not self.karaoke_ai else "",
                     audio_mode="music",
                 )
                 return
             if self.karaoke_local:
                 self.karaoke_local = False
                 self.pending_audio = "karaoke"
+                if self.karaoke_ai:
+                    return self.run_ai()
                 self.jobs.translate(c, LOCAL)
                 return
             if self.jobs.signature(self.karaoke_target) != self.karaoke_before:
